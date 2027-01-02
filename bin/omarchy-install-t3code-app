@@ -23,14 +23,14 @@ APPIMAGE="$APP_DIR/T3-Code.AppImage"
 DESKTOP_FILE="$HOME/.local/share/applications/t3code.desktop"
 ICON_DIR="$HOME/.local/share/icons/hicolor"
 
-# The path goes into the launcher's Exec line and a sed replacement unescaped.
+# TryExec still names the installed image and goes into a sed replacement.
 exec_unsafe='["`$\\|&]'
 if [[ $APPIMAGE =~ $exec_unsafe ]]; then
   echo "T3 Code cannot be installed under $HOME: the path has characters a launcher cannot run." >&2
   exit 1
 fi
 
-# The AppImage mounts itself through a setuid fusermount at every launch.
+# The bundled CLI still mounts the AppImage to configure the first launch.
 omarchy-pkg-add-curated fuse3
 
 if omarchy-hw-aarch64; then
@@ -93,10 +93,8 @@ if [[ $channel == "nightly" ]]; then
 else
   name="T3 Code"
 fi
-# Exec expands %-field codes, so a literal % in the path is written as %%.
-exec_path=${APPIMAGE//%/%%}
 mkdir -p "$(dirname "$DESKTOP_FILE")"
-sed -e "s|^Exec=.*|Exec=\"$exec_path\" %U\nTryExec=$APPIMAGE|" -e "s|^Name=.*|Name=$name|" \
+sed -e "s|^Exec=.*|Exec=omarchy-launch-t3code %U\nTryExec=$APPIMAGE|" -e "s|^Name=.*|Name=$name|" \
   -e '/^X-AppImage-Version=/d' "$work/squashfs-root/t3code.desktop" >"$work/t3code.desktop"
 install -Dm755 "$work/t3code.desktop" "$DESKTOP_FILE"
 update-desktop-database "$HOME/.local/share/applications"

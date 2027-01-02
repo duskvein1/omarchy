@@ -1,0 +1,50 @@
+#!/bin/bash
+
+# omarchy:summary=Run T3 Code without a live AppImage mount
+# omarchy:args=[url...]
+# omarchy:hidden=true
+
+set -euo pipefail
+
+# Electron can outlive the scope running the FUSE daemon. Keep the AppImage
+# for the updater but run the desktop and its URL handler from disk.
+dir="$HOME/.local/share/t3code"
+export APPIMAGE="$dir/T3-Code.AppImage"
+T3CODE_DESKTOP_LAUNCHER_PATH=$(realpath -s "$0")
+export T3CODE_DESKTOP_LAUNCHER_PATH
+cache="$dir/omarchy-unpacked"
+
+# A login link can arrive while the menu launch is still unpacking.
+mkdir -p "$cache"
+exec {lock}<"$cache"
+flock "$lock"
+stamp() { LC_ALL=C stat -Lc '%d-%i-%s-%.9Y-%.9Z' "$APPIMAGE"; }
+version=$(stamp)
+export APPDIR="$cache/app-$version"
+
+if [[ ! -x $APPDIR/AppRun ]]; then
+  # Publish only a complete extraction of the same image we started with.
+  stage="$cache/.extract"
+  rm -rf "$stage"
+  mkdir "$stage"
+  trap 'rm -rf "$stage"' EXIT
+  (cd "$stage" && "$APPIMAGE" --appimage-extract >/dev/null)
+  if [[ ! -x $stage/squashfs-root/AppRun || $(stamp) != "$version" ]]; then
+    echo "T3 Code could not be unpacked or changed during launch. Try opening it again." >&2
+    exit 1
+  fi
+  mv -T "$stage/squashfs-root" "$APPDIR"
+  rmdir "$stage"
+  trap - EXIT
+fi
+
+# Leave a running version alone until a later launch.
+exec {running}<"$APPDIR"
+flock -s "$running"
+for old in "$cache"/app-*; do
+  if [[ $old != "$APPDIR" && -x $old/AppRun && ! -L $old ]]; then
+    flock -n "$old" rm -rf -- "$old" || true
+  fi
+done
+exec {lock}<&-
+exec "$APPDIR/AppRun" "$@"

@@ -84,6 +84,34 @@ assert_detached_installer_launch omarchy-install-gaming-epic epic-games-launcher
 assert_detached_installer_launch omarchy-install-gaming-heroic heroic
 assert_detached_installer_launch omarchy-install-gaming-steam steam
 
+# The AppImage is the updater's target. Both the desktop entry and a cold
+# t3code:// launch need to run files on disk even if FUSE isn't available.
+(
+  app="$HOME/.local/share/t3code/T3-Code.AppImage"
+  mkdir -p "${app%/*}"
+  cat >"$app" <<'SH'
+#!/bin/bash
+[[ $1 == --appimage-extract ]] || exit 1
+mkdir squashfs-root
+cat >squashfs-root/AppRun <<'APP'
+#!/bin/bash
+printf '%s\n' release1 "$APPIMAGE" "$T3CODE_DESKTOP_LAUNCHER_PATH" "$@"
+APP
+chmod +x squashfs-root/AppRun
+SH
+  chmod +x "$app"
+  launcher="$ROOT/bin/omarchy-launch-t3code"
+  uri='t3code://open?path=a%20b&mode=edit'
+  "$launcher" "$uri" >"$test_tmp/open" || fail "T3 Code opens without mounting the AppImage"
+  diff -u <(printf '%s\n' release1 "$app" "$launcher" "$uri") "$test_tmp/open" ||
+    fail "T3 Code keeps its updater target and routes links through the same launcher"
+
+  sed -i s/release1/release2/ "$app"
+  "$launcher" >"$test_tmp/relaunch" || fail "T3 Code launches after an update"
+  grep -Fxq release2 "$test_tmp/relaunch" || fail "T3 Code uses the replacement AppImage"
+  pass "T3 Code runs from disk and picks up in-place updates"
+)
+
 for script in omarchy-install-editor-emacs omarchy-install-editor-helix omarchy-install-editor-vscode omarchy-install-editor-zed; do
   if OMARCHY_TEST_PKG_STATUS=1 bash "$ROOT/bin/$script" >/dev/null 2>&1; then
     fail "$script exits non-zero when its package install fails"
